@@ -68,3 +68,15 @@ These limits override the bundled skill's broader defaults: pinned Graphify
 hooks or background services. Keep `graphify-out/` ignored. The graph can miss
 DI, reflection, property getters, UI markup and runtime routing; it cannot prove
 authorization, tenant isolation or deployment safety. Refresh after source changes.
+
+## Model selection
+
+Owner policy (2026-11-26): use balanced and lightweight models for most work.
+
+- Start ordinary coding, debugging, writing, planning and review on an available balanced model at Medium effort: GPT-6.1 Terra / GPT-5.6 Terra or Claude Sonnet.
+- Use an available lightweight model (GPT Luna, mini/nano or Claude Haiku) for bounded classification, extraction, summaries, formatting and mechanical work with clear verification. Ambiguous or consequential work starts balanced.
+- Treat these names as owner routing preferences, not guaranteed model IDs or benchmark equivalence. Resolve supported IDs from the host; choose an available model in the same class and report substitutions. If model or effort selection is unavailable, state the limitation; never claim a switch occurred.
+- Before escalating, inspect relevant context, narrow the task and check the result. Escalate for a concrete capability gap, unresolved complexity or repeated failed attempts; record why. Heavy reasoning (Sol / Fable) and flagship (Astra / Opus) are exceptions, not default architects or reviewers. Return to balanced/lightweight once the difficult slice is resolved.
+- Use Medium effort for balanced work and a supported low/default effort for lightweight work; raise effort only when justified. Explicit owner model choices take precedence.
+- The master session owns scripts, design decisions, risk calls, final verification and authorized outward-facing actions. Delegates get bounded work, fresh context and the smallest suitable model; they report back. A role title does not require a premium model.
+- Skills and agent templates inherit this policy. Do not hard-code premium models or maximum effort without a task-specific reason. Preserve provider restrictions, compiler/schema limits, test requirements, independent review, holds and approval gates; a model change grants no authority.
