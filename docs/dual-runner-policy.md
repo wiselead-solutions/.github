@@ -33,6 +33,15 @@ A hosted exception is valid only when:
 
 Restore the repository's previous self-hosted runner label for a failed or unauthorised hosted job. Remove manual dispatch support if it was added only for pilot validation.
 
+## Public `.github` repository exception
+
+Owner decision 2026-11-28 ([ai-org#496](https://github.com/wiselead-solutions/ai-org/issues/496), option 1). The public `wiselead-solutions/.github` repository cannot call private reusable workflows and no runner group may serve public repositories (fork pull requests could reach the fleet). Exactly these jobs run on GitHub-hosted `ubuntu-latest`:
+
+- `.github/workflows/pr-guardian.yml`, job `guard`.
+- `.github/workflows/auto-sync.yml`, job `auto-sync`.
+
+Both use only the workflow `GITHUB_TOKEN` with the permissions declared in the file. No repository, organization or environment secret exists in this repository, the release-bot App key is not used here, and `pr-guardian.yml` never checks out or executes pull request code. No other job in this repository may use a hosted label. Rollback: restore `runs-on: [self-hosted]` in `pr-guardian.yml` and the org reusable-workflow call in `auto-sync.yml` once a runner group can serve this repository safely.
+
 ## Tracking
 
 The rollout is tracked in [wiselead-solutions/.github#43](https://github.com/wiselead-solutions/.github/issues/43).
