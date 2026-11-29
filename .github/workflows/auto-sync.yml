@@ -22,7 +22,7 @@ name: github - Auto-Sync
         default: false
 
 permissions:
-  contents: read
+  contents: write
   pull-requests: write
 
 concurrency:
