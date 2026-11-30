@@ -43,7 +43,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for n in $(gh api "repos/$REPO/pulls?state=open&per_page=100" --jq '.[] | select(.head.repo.full_name == "'"$REPO"'") | select(.draft == false) | .number'); do
+          for n in $(gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" --jq '.[] | select(.head.repo.full_name == "'"$REPO"'") | select(.draft == false) | .number'); do
             behind=$(gh api "repos/$REPO/pulls/$n" --jq '.mergeable_state')
             if [ "$behind" != "behind" ]; then
               echo "PR #$n: $behind, nothing to do"
