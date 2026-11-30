@@ -26,7 +26,7 @@ jobs:
     concurrency:
       group: pr-guardian-${{ github.repository }}
       cancel-in-progress: false
-    runs-on: [self-hosted]
+    runs-on: ubuntu-latest
     env:
       GUARDIAN_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       GUARDIAN_REQUIRE_REVIEWER: 'false'
