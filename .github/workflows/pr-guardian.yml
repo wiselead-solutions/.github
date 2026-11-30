@@ -24,7 +24,7 @@ jobs:
       || (github.event.action != 'labeled' && github.event.action != 'unlabeled')
       || contains(fromJSON('["guardian:skip","hold","blocked:owner","paused-hold"]'), github.event.label.name)
     concurrency:
-      group: pr-guardian-${{ github.repository }}
+      group: pr-guardian-${{ github.repository }}${{ github.event_name == 'pull_request_target' && format('-pr-{0}', github.event.pull_request.number) || '' }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     env:

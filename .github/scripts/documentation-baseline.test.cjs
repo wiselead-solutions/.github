@@ -211,7 +211,10 @@ test('CLI confirms a committed merge after a lost API response',()=>{
     // and the embedded validator skips the impact rows for Dependabot PRs (same change as wiselead-solutions#242).
     // Digest re-pinned for Guardian policy v2 step 1 (ai-org#170, as edusign#187): no request-changes, stale bot reviews dismissed on every audit.
     // Digest re-pinned for the review-thread gate (the merge was refused with HTTP 405 while a thread was open); no pre-merge ready claim.
-    assert.equal(cryptoG.createHash('sha256').update(auditG).digest('hex'), 'b721c6155b9b89cb16b1db2f643272e6056f7099c699cf5c3924fc5b811c07cc');
+    // Digest corrected (ai-org#496): the review-thread-gate re-pin above recorded the wrong value for the audit
+    // content #38 actually shipped; self-hosted runners never ran this check against a public repo, so the
+    // mismatch went undetected until Guardian first ran here on ubuntu-latest. The audit body is unchanged.
+    assert.equal(cryptoG.createHash('sha256').update(auditG).digest('hex'), '4a963c6d54a31566efa76152c5343722f5cf4e65b157d17d07ae43bee7402f1b');
   });
   const bodyG = ['Executive Summary','Technical Summary','Testing','Risk & Rollout','Reviewer Guidance'].map(s => `## ${s}\nVerified change and evidence.`).join('\n\n')+'\nPart of #123';
   const prG = overrides => ({number:1,title:'Standard fixture',body:bodyG,isDraft:false,state:'OPEN',assignees:[{login:'owner'}],reviewRequests:[],labels:[],headRefName:'feature/standard',baseRefName:'main',headRefOid:'a'.repeat(40),author:{login:'owner'},autoMergeRequest:null,...overrides});
