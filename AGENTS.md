@@ -8,7 +8,7 @@ no PR CI.
 
 ## Code Review Rules
 
-PRs are reviewed automatically by Claude (the ai-org review loop; Copilot review was retired 2026-10-04 and ChatGPT Codex review 2026-10-27). Keep P0/P1 for defects that would hurt, and say nothing rather than
+PRs are reviewed automatically by Claude (the ai-org review loop; Copilot review was retired 2026-10-04). Keep P0/P1 for defects that would hurt, and say nothing rather than
 guess.
 
 **Consequential here — flag at P0/P1:**
@@ -56,8 +56,7 @@ holds and production approval gates. Its workflow declares the supported reposit
 
 ## Local Graphify navigation
 
-See [the scoped runbook](docs/graphify-navigation.md). The project-scoped Codex
-skill is `.codex/skills/graphify/` (`$graphify`). For structural code questions,
+See [the scoped runbook](docs/graphify-navigation.md). For structural code questions,
 consult a current local graph with `graphify query`, `explain` or `path`. Verify
 important claims in source and use normal `rg`/reads when coverage is insufficient.
 
