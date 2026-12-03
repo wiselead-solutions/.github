@@ -18,7 +18,7 @@ python scripts/graphify-navigation.py
 python scripts/graphify-navigation.py check
 ```
 
-The runner pins Graphify 0.9.102, disables model backend detection, limits AST workers to four and skips HTML/model community labels. It writes ignored `graphify-out/graph.json`, `GRAPH_REPORT.md` and local check evidence. No Git hooks, MCP configuration, watcher or database is installed. The bundled Codex skill's broader extraction defaults are bounded by AGENTS.
+The runner pins Graphify 0.9.102, disables model backend detection, limits AST workers to four and skips HTML/model community labels. It writes ignored `graphify-out/graph.json`, `GRAPH_REPORT.md` and local check evidence. No Git hooks, MCP configuration, watcher or database is installed.
 
 ## Verification and limits
 
