@@ -69,6 +69,9 @@ the audited head; the gate does not arm a later unchecked `--auto` merge. Existi
 methods, CI checks, approvals and explicit guardian hold/skip policies remain in force.
 
 Run `node .github/scripts/documentation-baseline.test.cjs` for positive/negative controls.
+The Guardian Regression Tests workflow runs the full suite on pull requests and manual dispatch;
+its completion triggers another Guardian audit. A head or metadata change during an audit is
+stale state, not a blocked finding, and the next sweep re-evaluates it.
 The embedded source must equal `.github/scripts/documentation-baseline.cjs`; update both
 in the same PR. Changes to the validator, exemptions or manifest readiness require review.
 

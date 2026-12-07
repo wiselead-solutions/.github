@@ -195,6 +195,8 @@ function ignoredDifferences(before, after) {
   return notes;
 }
 
+const staleState = message => Object.assign(Error(message), { stale: true });
+
 function audit(repository, number, expectedHead, api, log = () => {}) {
   if (!/^wiselead-solutions\/[A-Za-z0-9_.-]+$/.test(repository) || !/^[1-9]\d*$/.test(number)) throw Error('Invalid repository or PR number.');
   // A PR whose labels change mid-audit is audited again from scratch once; the verdict always
@@ -207,7 +209,7 @@ function audit(repository, number, expectedHead, api, log = () => {}) {
     const changed = changedFields(before, after);
     if (changed.length === 0) return result;
     log(`PR #${number} attempt ${attempt}: changed during audit: ${changed.join('; ')}`);
-    if (attempt >= 2 || changed.some(field => !field.startsWith('labels '))) throw Error(`PR changed during documentation audit (${changed.join('; ')}); re-evaluate before merging.`);
+    if (attempt >= 2 || changed.some(field => !field.startsWith('labels '))) throw staleState(`PR changed during documentation audit (${changed.join('; ')}); re-evaluate before merging.`);
   }
 }
 
@@ -222,9 +224,9 @@ function auditOnce(repository, number, expectedHead, api) {
     const observedMetadata = { body: digest(before.body), base: before.base?.ref,
       assignees: (before.assignees || []).map(user => user.login).sort(),
       reviewers: (before.requested_reviewers || []).length + (before.requested_teams || []).length };
-    if (canonical(expectedMetadata) !== canonical(observedMetadata)) throw Error('PR metadata changed since the workflow audited its gates.');
+    if (canonical(expectedMetadata) !== canonical(observedMetadata)) throw staleState('PR metadata changed since the workflow audited its gates.');
   }
-  if (expectedHead && expectedHead !== before.head.sha) throw Error('PR head changed since CI was audited.');
+  if (expectedHead && expectedHead !== before.head.sha) throw staleState('PR head changed since CI was audited.');
   const files = [];
   for (let page = 1; page <= 30; page++) {
     const batch = api(`${prefix}/pulls/${number}/files?per_page=100&page=${page}`);
@@ -244,7 +246,10 @@ function auditOnce(repository, number, expectedHead, api) {
     cache.set(key, text); return text;
   };
   const readDocument = path => readAt(path, before.head.sha);
-  const manifest = JSON.parse(readDocument(MANIFEST));
+  // Invalid JSON is this PR's finding; unreadable GitHub content still fails the audit.
+  const manifestText = readDocument(MANIFEST);
+  let manifest = null;
+  try { manifest = JSON.parse(manifestText); } catch { manifest = null; }
   // A missing or unreadable base manifest leaves baseManifest null, which fails closed.
   let baseManifest = null;
   if (/^[0-9a-f]{40}$/.test(before.base?.sha || '')) {
@@ -322,14 +327,14 @@ if (require.main === module) {
     if (ghPath && /^wiselead-solutions\/[A-Za-z0-9_.-]+$/.test(repository || '') && /^[1-9]\d*$/.test(number || '')) {
       for (const args of [
         ['pr', 'merge', number, '--repo', repository, '--disable-auto'],
-        ...(audited ? [] : [['api', '--method', 'POST', `repos/${repository}/issues/${number}/labels`, '-f', 'labels[]=guardian:blocked']]),
+        ...(audited || error.stale ? [] : [['api', '--method', 'POST', `repos/${repository}/issues/${number}/labels`, '-f', 'labels[]=guardian:blocked']]),
       ]) {
         try { execFileSync(ghPath, args, {timeout:30000,stdio:['ignore','ignore','ignore']}); } catch {}
       }
     }
     // A failing helper reports on stdout as well as stderr; keep both for the caller's matching.
     const detail = [error.stdout, error.stderr].filter(Boolean).map(String).join('\n').trim() || error.message;
-    process.stderr.write((audited ? 'Guardian merge refused:\n' : 'Documentation baseline audit rejected:\n') + detail.slice(0, 4000) + '\n');
+    process.stderr.write((error.stale ? 'Guardian stale state:\n' : audited ? 'Guardian merge refused:\n' : 'Documentation baseline audit rejected:\n') + detail.slice(0, 4000) + '\n');
     process.exitCode = 1;
   }
 }

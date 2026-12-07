@@ -2,9 +2,8 @@
 
 The organisation-wide defaults repository for `wiselead-solutions`: the default PR template
 (`.github/pull_request_template.md`), the org profile (`profile/README.md`), the staff hub
-`README.md`, and a copy of the org ways of working (`docs/WAYS-OF-WORKING.md`). It ships no code
-and deploys nothing. Its only workflow is `pr-guardian.yml`; there is
-no PR CI.
+`README.md`, and a copy of the org ways of working (`docs/WAYS-OF-WORKING.md`). It deploys
+nothing. PR CI runs the Guardian regression suite alongside `pr-guardian.yml`.
 
 ## Code Review Rules
 
@@ -29,8 +28,8 @@ guess.
 **Safe paths — P2 at most:** `docs/ux-psychology-principles.md`, wording and link fixes,
 comment-only changes.
 
-**Don't duplicate CI.** There is no PR CI here; the guardian checks the PR body, assignee and
-draft state. Don't comment on formatting, Markdown style or naming.
+**Don't duplicate CI.** PR CI runs the Guardian regression suite; the guardian checks the PR
+body, assignee and draft state. Don't comment on formatting, Markdown style or naming.
 
 ## Documentation baseline enforcement
 
