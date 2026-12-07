@@ -131,12 +131,35 @@ test('truncated file inventories, unreadable API, draft and skip states cannot p
   }
   assert.throws(()=>audit('wiselead-solutions/example','1','',()=>{throw Error('API unavailable');}));
 });
+test('malformed manifest is a finding while unreadable content and moved heads still fail closed',()=>{
+  const wrap=(f, failRead=false)=>endpoint=>{
+    if(endpoint.includes('/contents/') && endpoint.includes('documentation-baseline.json') && endpoint.endsWith('?ref='+f.head)) {
+      if(failRead) throw Error('API unavailable');
+      return {type:'file',encoding:'base64',content:Buffer.from('{ not json').toString('base64')};
+    }
+    return f.api(endpoint);
+  };
+  const stable=fixture();
+  const result=audit('wiselead-solutions/example','1',stable.head,wrap(stable));
+  assert.equal(result.ok,false);
+  assert.match(result.reasons.join('\n'),/Missing or invalid/);
+  const moved=fixture({after:{head:{sha:'c'.repeat(40)}}});
+  assert.throws(()=>audit('wiselead-solutions/example','1',moved.head,wrap(moved)),/changed during documentation audit/);
+  const unreadable=fixture();
+  assert.throws(()=>audit('wiselead-solutions/example','1',unreadable.head,wrap(unreadable,true)),/API unavailable/);
+});
 
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const scriptDirectory = path.dirname(module.filename);
 const {spawnSync} = require('node:child_process');
+test('the workflow embeds this validator byte for byte',()=>{
+  const lf=file=>fs.readFileSync(path.join(scriptDirectory,file),'utf8').replace(/\r\n/g,'\n');
+  const embedded=lf('../workflows/pr-guardian.yml').match(/\$documentationValidatorSource = @'\n([\s\S]*?)\n {10}'@\n/);
+  assert.ok(embedded,'embedded validator not found');
+  assert.equal(embedded[1].split('\n').map(line=>line.startsWith('          ')?line.slice(10):line).join('\n').trimEnd(),lf('documentation-baseline.cjs').trimEnd());
+});
 function cli(manifest, extraArgs=[]) {
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'documentation-gate-'));
   const gh=path.join(dir,'gh');
@@ -151,7 +174,7 @@ const args=process.argv.slice(2);
 fs.appendFileSync(path.join(__dirname,'calls.jsonl'),JSON.stringify(args)+'\\n');
 if(args[0]==='api' && args[1].endsWith('/pulls/1')) console.log(JSON.stringify({state:'open',merged:fs.existsSync(path.join(__dirname,'server-merged')),draft:false,head:{sha:cfg.head},base:{sha:'b'.repeat(40)},body:cfg.body,labels:[],changed_files:1}));
 else if(args[0]==='api' && args[1].includes('/files?')) console.log(JSON.stringify([{filename:'src/app.cs',status:'modified'}]));
-else if(args[0]==='api' && args[1].includes('/contents/')) console.log(JSON.stringify({type:'file',encoding:'base64',content:Buffer.from(args[1].includes('documentation-baseline.json')?JSON.stringify(cfg.manifest):'Verified canonical specification. '.repeat(10)).toString('base64')}));
+else if(args[0]==='api' && args[1].includes('/contents/')) console.log(JSON.stringify({type:'file',encoding:'base64',content:Buffer.from(args[1].includes('documentation-baseline.json')?(cfg.outcome==='fixture:invalid-json'?'{ not json':JSON.stringify(cfg.manifest)):'Verified canonical specification. '.repeat(10)).toString('base64')}));
 else if(args[0]==='api' && args[1].endsWith('/merge')) {
   if(cfg.outcome==='fixture:refused') console.log(JSON.stringify({merged:false,message:'Queue policy requires a queue'}));
   else if(cfg.outcome==='fixture:lost-response') { fs.writeFileSync(path.join(__dirname,'server-merged'),'yes'); process.exit(1); }
@@ -180,7 +203,16 @@ test('CLI pending baseline never merges; disarms existing auto-merge and records
 });
 test('CLI stale audited head cannot reach a merge',()=>{
   const {result,calls}=cli(ready(),['--match-head-commit','c'.repeat(40)]);assert.equal(result.status,1);
-  assert.match(result.stderr,/head changed/);assert.ok(!calls.some(args=>args[0]==='api'&&args[1].endsWith('/merge')));
+  assert.match(result.stderr,/^Guardian stale state:\s*\nPR head changed/m);
+  assert.ok(!calls.some(args=>args.includes('labels[]=guardian:blocked')),'stale state must not label the PR blocked');
+  assert.ok(!calls.some(args=>args[0]==='api'&&args[1].endsWith('/merge')));
+});
+test('CLI rejects a malformed manifest as a PR finding and blocks its merge (#197 item 5)',()=>{
+  const {result,calls}=cli(ready(),['fixture:invalid-json']);
+  assert.equal(result.status,1);
+  assert.match(result.stderr,/^Documentation baseline audit rejected:\s*\nMissing or invalid \.github\/documentation-baseline\.json/m);
+  assert.ok(calls.some(args=>args.includes('labels[]=guardian:blocked')),'the invalid PR is labelled blocked');
+  assert.ok(!calls.some(args=>args[0]==='api'&&args[1].endsWith('/merge')),'no merge attempt');
 });
 
 test('CLI immediate merge refuses queue-only responses without scheduling auto-merge',()=>{
@@ -214,7 +246,8 @@ test('CLI confirms a committed merge after a lost API response',()=>{
     // Digest corrected (ai-org#496): the review-thread-gate re-pin above recorded the wrong value for the audit
     // content #38 actually shipped; self-hosted runners never ran this check against a public repo, so the
     // mismatch went undetected until Guardian first ran here on ubuntu-latest. The audit body is unchanged.
-    assert.equal(cryptoG.createHash('sha256').update(auditG).digest('hex'), '4a963c6d54a31566efa76152c5343722f5cf4e65b157d17d07ae43bee7402f1b');
+    // Re-pinned for #197 item 6: stale documentation audits retry without a blocked verdict.
+    assert.equal(cryptoG.createHash('sha256').update(auditG).digest('hex'), '399cc7d6c931e2815d23fa91e6bc46beb1193e0c313cc1a8c02ade598e1173db');
   });
   const bodyG = ['Executive Summary','Technical Summary','Testing','Risk & Rollout','Reviewer Guidance'].map(s => `## ${s}\nVerified change and evidence.`).join('\n\n')+'\nPart of #123';
   const prG = overrides => ({number:1,title:'Standard fixture',body:bodyG,isDraft:false,state:'OPEN',assignees:[{login:'owner'}],reviewRequests:[],labels:[],headRefName:'feature/standard',baseRefName:'main',headRefOid:'a'.repeat(40),author:{login:'owner'},autoMergeRequest:null,...overrides});
@@ -312,6 +345,8 @@ function gh {
 function node {
   Record-Call 'documentation' $args
   $global:LASTEXITCODE=0
+  if($fixture.docStale -or $fixture.docStaleFor -eq [int]$args[3] -or ($fixture.docMergeStale -and $args -contains '--merge')){$global:LASTEXITCODE=1;Write-Output 'Guardian stale state:';Write-Output 'PR head changed since CI was audited.';return}
+  if($fixture.docFailFor -eq [int]$args[3]){$global:LASTEXITCODE=1;Write-Output 'Documentation baseline audit rejected: Missing or invalid .github/documentation-baseline.json';return}
   if($fixture.docFail -or ($fixture.docMergeFail -and $args -contains '--merge')){$global:LASTEXITCODE=1;Write-Output 'Documentation baseline audit rejected: pending documentation';return}
   if($args -contains '--merge') { gh pr merge $args[3] --match-head-commit $args[-1]; if($LASTEXITCODE -ne 0){Write-Output 'Guardian merge refused'} }
   else {Write-Output '{"ok":true}'}
@@ -397,6 +432,29 @@ function node {
     ['single collaborator',{collaborators:1},true,{GUARDIAN_REQUIRE_REVIEWER:'true'}],
     ['audit held without merging',{prs:[prG({labels:[{name:'guardian:skip'}]})]},false,{GUARDIAN_AUDIT_HELD:'true'}],
   ];
+  test('guardian treats stale documentation state as a retry rather than a finding (#197 item 6)', () => {
+    const preAudit=runG({docStale:true});
+    assert.equal(preAudit.result.status,0,preAudit.result.stderr+'\n'+preAudit.result.stdout);
+    assert.equal(preAudit.reviews.length,0,'no verdict on stale pre-audit');
+    assert.equal(preAudit.merged.length,0,'no merge on stale pre-audit');
+    assert.ok(!preAudit.logged.some(c=>c.args.includes('labels[]=guardian:blocked')),'stale pre-audit is not labelled blocked');
+    const batch=runG({prs:[prG(),prG({number:2,headRefName:'feature/second'})],docStaleFor:1});
+    assert.equal(batch.result.status,0,batch.result.stderr+'\n'+batch.result.stdout);
+    assert.equal(batch.merged.length,1,'the independent PR can still reach its merge attempt');
+    assert.equal(String(batch.merged[0].args[2]),'2');
+    const mergeAudit=runG({docMergeStale:true});
+    assert.equal(mergeAudit.result.status,0,mergeAudit.result.stderr+'\n'+mergeAudit.result.stdout);
+    assert.ok(!mergeAudit.reviews.some(c=>/PR Guardian — Blocked/.test(c.args.join(' '))),'stale merge audit is not a blocked verdict');
+    assert.ok(!mergeAudit.logged.some(c=>c.args.includes('labels[]=guardian:blocked')),'stale merge audit is not labelled blocked');
+  });
+  test('guardian isolates a malformed-manifest refusal from another PR (#197 item 5)', () => {
+    const run=runG({prs:[prG(),prG({number:2,headRefName:'feature/second'})],docFailFor:1});
+    assert.equal(run.result.status,0,run.result.stderr+'\n'+run.result.stdout);
+    assert.doesNotMatch(run.output,/gh_failures=/,'a validation rejection is not a shared Guardian failure');
+    assert.ok(run.reviews.some(c=>String(c.args[2])==='1'&&/Missing or invalid/.test(c.args.join(' '))),'the affected PR gets an actionable blocked review');
+    assert.equal(run.merged.length,1,'the independent PR still reaches its merge attempt');
+    assert.equal(String(run.merged[0].args[2]),'2');
+  });
   test('guardian actual audit executes its shared gates and repository adapters', () => {
     for(const [name,cfg,shouldMerge,env] of casesG) {
       const run=runG(cfg,env);
@@ -479,6 +537,9 @@ function node {
   });
   test('guardian wrapper runs trusted policy with serialized audits and no future auto-merge', () => {
     assert.match(workflowG,/\n  pull_request_target:/);
+    const regressionWorkflow=fsG.readFileSync(pathG.join(__dirname,'../workflows/guardian-tests.yml'),'utf8');
+    assert.match(regressionWorkflow,/^name: Guardian Regression Tests$/m);
+    assert.match(workflowG,/\n  workflow_run:\s*\n    workflows: \[Guardian Regression Tests\]\s*\n    types: \[completed\]/);
     assert.doesNotMatch(workflowG,/\n  pull_request(?:_review)?:/);
     assert.match(workflowG,/ref: \$\{\{ github\.event\.repository\.default_branch \}\}/);
     assert.match(workflowG,/persist-credentials: false/);
