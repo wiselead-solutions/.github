@@ -39,6 +39,16 @@ const run = (manifest = ready(), files = [{filename:'src/app.cs',status:'modifie
 test('positive control: complete baseline and concrete unchanged evidence pass implementation', () => assert.equal(run().ok, true));
 test('pending baseline blocks implementation with all six gaps', () => assert.equal(run(pending()).reasons.length, 6));
 test('documentation-only baseline completion remains possible', () => assert.equal(run(pending(), [{filename:'docs/spec.md'}], '').ok, true));
+test('root ARCHITECTURE.md is documentation only (#197 item 8)', () => {
+  assert.equal(documentationOnly([{filename:'ARCHITECTURE.md',status:'modified'}]),true);
+  assert.equal(run(pending(),[{filename:'ARCHITECTURE.md',status:'modified'}],'').ok,true);
+  assert.equal(documentationOnly([{filename:'ARCHITECTURE.md',previous_filename:'src/app.cs'}]),false);
+});
+test('duplicate impact rows do not block documentation-only PRs (#197 item 9)', () => {
+  const duplicate=body('unchanged')+'\n'+body('unchanged');
+  assert.equal(run(ready(),[{filename:'docs/spec.md',status:'modified'}],duplicate).ok,true);
+  assert.equal(run(ready(),[{filename:'src/app.cs',status:'modified'}],duplicate).ok,false);
+});
 test('absent, wrong-version and missing-area manifests fail closed even for docs', () => {
   for(const m of [null, {...ready(),version:2}, {version:1,areas:{}}]) assert.equal(run(m,[{filename:'docs/spec.md'}]).ok,false);
 });
