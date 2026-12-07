@@ -51,6 +51,7 @@ sentence. For ready areas, name a canonical document path in backticks. `updated
 reference a document actually changed in the PR; `unchanged` explains why the existing
 specification still covers the change. A documented area cannot be waived in the PR body.
 Comments, fenced examples, duplicate rows and placeholder evidence do not satisfy the gate.
+Documentation-only PRs need no impact table, so duplicate rows do not block them.
 
 Documentation-only completion remains possible while areas are pending. That exception
 covers root README/specification/reference Markdown, Markdown under `docs/`, and the exact

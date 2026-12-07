@@ -35,7 +35,7 @@ const REGRESSION_FILES = new Map([
 function documentationOnly(files, repository) {
   // Only documentation paths, not all Markdown: runtime/agents/*.md can be executable policy.
   const safe = path => POLICY_FILES.has(path) || path === REGRESSION_FILES.get(repository) ||
-    /^(?:README|readme|PRD|TRD|DECISIONS|SETUP|TESTING|BOOTSTRAP|HANDOVER|MEMORY|PROJECT-DETAILS)\.md$/.test(path) ||
+    /^(?:README|readme|PRD|TRD|ARCHITECTURE|DECISIONS|SETUP|TESTING|BOOTSTRAP|HANDOVER|MEMORY|PROJECT-DETAILS)\.md$/.test(path) ||
     /^docs\/(?!.*(?:^|\/)\.\.(?:\/|$)).+\.md$/.test(path);
   // Maintaining the enforcement assets is documentation work; deleting or renaming one away
   // removes the gate itself, so that never rides the bootstrap exemption.
@@ -158,7 +158,7 @@ function validate({ manifest, baseManifest = manifest, files, body, readDocument
   // Manifest validity is still enforced above; only the per-PR impact rows are skipped for automation.
 if (automation) return { ok: true, reasons, documentationOnly: docsOnly, automation: true };
 const changed = new Set(files.filter(f => f.status !== 'removed').map(f => f.filename));
-  const rows = impactRows(body, reasons);
+  const rows = impactRows(body, docsOnly ? [] : reasons);
   const context = { docsOnly, readDocument, rows, changed, reasons, baseManifest };
   for (const area of AREAS) validateArea(area, manifest.areas[area], context);
   return { ok: reasons.length === 0, reasons, documentationOnly: docsOnly };
