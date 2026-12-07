@@ -247,6 +247,39 @@ test('CLI confirms a committed merge after a lost API response',()=>{
   const workflowG = fsG.readFileSync(pathG.join(__dirname, '../workflows/pr-guardian.yml'), 'utf8');
   const matchG = workflowG.match(/          # guardian-standard:audit:start\r?\n([\s\S]*?)          # guardian-standard:audit:end/);
   const auditG = matchG ? matchG[1].split(/\r?\n/).map(line => line.startsWith('          ') ? line.slice(10) : line).join('\n') : '';
+  test('guardian preparation ignores a hostile PR checkout of the validator workflow (#197 item 3)', () => {
+    // GitHub selects this trusted base workflow for pull_request_target. Exercise its real
+    // preparation block with hostile PR files in the workspace, then mutation-test a
+    // preparation that instead reads the PR's workflow. This is not a live Actions proof.
+    const match = workflowG.match(/      - name: Prepare documentation enforcement\r?\n[\s\S]*?        run: \|\r?\n([\s\S]*?)(?=\r?\n      - name: )/);
+    assert.ok(match, 'trusted validator preparation step exists');
+    const prepare = match[1].split(/\r?\n/).map(line => line.startsWith('          ') ? line.slice(10) : line).join('\n');
+    const marker = "[System.IO.File]::WriteAllText($documentationValidatorPath, $documentationValidatorSource + \"`n\", [System.Text.UTF8Encoding]::new($false))";
+    assert.ok(prepare.includes(marker), 'embedded source is written to the validator path');
+    const dir = fsG.mkdtempSync(pathG.join(osG.tmpdir(), 'guardian-trusted-source-'));
+    try {
+      const workspace = pathG.join(dir, 'pr-workspace'), temp = pathG.join(dir, 'runner-temp');
+      fsG.mkdirSync(pathG.join(workspace, '.github', 'workflows'), { recursive: true });
+      fsG.mkdirSync(temp);
+      const hostile = "process.stdout.write('hostile PR validator executed');\n";
+      fsG.writeFileSync(pathG.join(workspace, '.github', 'workflows', 'pr-guardian.yml'), hostile);
+      const run = script => {
+        const file = pathG.join(dir, 'prepare.ps1');
+        fsG.writeFileSync(file, script);
+        const result = cpG.spawnSync('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', file], {
+          cwd: workspace, encoding: 'utf8', timeout: 30000,
+          env: { ...process.env, RUNNER_TEMP: temp, GITHUB_ENV: pathG.join(dir, 'github-env'), GITHUB_WORKSPACE: workspace },
+        });
+        assert.equal(result.status, 0, result.stderr || result.stdout || String(result.error));
+        return fsG.readFileSync(pathG.join(temp, 'documentation-baseline.cjs'), 'utf8').replace(/\r\n/g, '\n');
+      };
+      const expected = fsG.readFileSync(pathG.join(__dirname, 'documentation-baseline.cjs'), 'utf8').replace(/\r\n/g, '\n');
+      assert.equal(run(prepare), expected, 'trusted embedded validator must be used despite the hostile workspace');
+      const mutated = prepare.replace(marker, "$documentationValidatorSource = Get-Content -Raw -LiteralPath (Join-Path $env:GITHUB_WORKSPACE '.github/workflows/pr-guardian.yml')\n" + marker);
+      assert.notEqual(mutated, prepare, 'mutation must change the preparation block');
+      assert.notEqual(run(mutated), expected, 'the fixture detects preparation from the PR workflow');
+    } finally { fsG.rmSync(dir, { recursive: true, force: true }); }
+  });
   test('guardian shared audit has the reviewed canonical digest', () => {
     assert.ok(matchG, 'shared audit extraction markers must remain');
     // Digest re-pinned for shakad#1981 (wiselead-solutions#243): the doc-baseline verify step is skipped for metadata-exempt PRs,
