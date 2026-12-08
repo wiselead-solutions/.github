@@ -658,6 +658,15 @@ jobs:
             return @('Too many review threads to audit; resolve the open ones')
           }
 
+          function Get-GuardianRefusalReasons([string]$Output) {
+            $lines = @("$Output" -split "`r?`n" | ForEach-Object {
+                "$_".Trim() -replace '^(Guardian merge refused:|Documentation baseline audit rejected:|Documentation baseline / merge blocked:)\s*', ''
+              } | Where-Object { $_ -and $_ -notmatch '^Documentation audit diagnostic:' -and $_ -notmatch '^[\{\[]' } |
+              Select-Object -Unique -First 3 | ForEach-Object { if ($_.Length -gt 300) { $_.Substring(0, 300) + '...' } else { $_ } })
+            if ($lines.Count -eq 0) { $lines = @('no reason was returned') }
+            return ($lines -join '; ')
+          }
+
           function Get-GuardianHeadRefReason([int]$PrNumber, [string]$ExpectedHead, [string]$ExpectedRef) {
             $pullRaw = (gh api "repos/$env:GITHUB_REPOSITORY/pulls/$PrNumber" 2>&1 | Out-String)
             $pullExit = $LASTEXITCODE
@@ -858,7 +867,8 @@ jobs:
               } finally { $ErrorActionPreference = $docPreference }
               $global:LASTEXITCODE = 0
               $docOut | Where-Object { "$_" -match '^Documentation audit diagnostic:' } | ForEach-Object { Write-Host "$_" }
-              if ($docCode -ne 0 -and @($docOut | Where-Object { "$_" -match '^Guardian stale state:' }).Count -gt 0) {
+              $docHeader = @($docOut | ForEach-Object { "$_".Trim() } | Where-Object { $_ -and $_ -notmatch '^Documentation audit diagnostic:' } | Select-Object -First 1)
+              if ($docCode -ne 0 -and $docHeader -match '^Guardian stale state:') {
                 Write-Host "PR #$NUM changed while it was being audited; the next run re-audits it"
                 continue
               }
@@ -984,18 +994,19 @@ jobs:
                 } else {
                   $mergeStopped = $true
                   Write-Host "PR #$NUM MERGE REFUSED (exit $LASTEXITCODE): $MERGE_OUT"
+                  $MERGE_HEADER = @($MERGE_OUT -split "`r?`n" | ForEach-Object { "$_".Trim() } | Where-Object { $_ -and $_ -notmatch '^Documentation audit diagnostic:' } | Select-Object -First 1)
                   $refusalText = (($MERGE_OUT -replace '\s+', ' ').Replace('`', "'")).Trim()
                   if ($refusalText.Length -gt 400) { $refusalText = $refusalText.Substring(0, 400) + '...' }
                   $REFUSAL_REASON = "`n- Merge refused by GitHub: $(if ($refusalText) { $refusalText } else { 'no reason given' })"
-                  if ($MERGE_OUT -notmatch 'base branch policy' -and $MERGE_OUT -match 'not mergeable|merge commit cannot be cleanly created|[Mm]erge conflict') {
+                  if ($MERGE_HEADER -match '^Guardian stale state:') {
+                    Write-Host "PR #$NUM changed during the merge audit; the next run re-audits it"
+                  } elseif ($MERGE_HEADER -match '^Documentation baseline (audit rejected:|/ merge blocked:)') {
+                    Set-GuardianBlocked $NUM "`n- Merge-time documentation audit refused the PR: $(Get-GuardianRefusalReasons $MERGE_OUT)"
+                  } elseif ($MERGE_OUT -notmatch 'base branch policy' -and $MERGE_OUT -match 'not mergeable|merge commit cannot be cleanly created|[Mm]erge conflict') {
                     Write-Host "PR #$NUM conflicts with $BASE_REF -- recording it on the PR"
                     Set-GuardianBlocked $NUM $CONFLICT_REASON
                   } elseif ($MERGE_OUT -match 'Head branch was modified') {
                     Write-Host "PR #$NUM not merged: its head moved after the audit read it; the next sweep re-audits it"
-                  } elseif ($MERGE_OUT -match 'Guardian stale state:') {
-                    Write-Host "PR #$NUM changed during the merge audit; the next run re-audits it"
-                  } elseif ($MERGE_OUT -match 'Documentation baseline audit rejected') {
-                    Set-GuardianBlocked $NUM "$REFUSAL_REASON`n- Merge-time documentation audit refused the PR; see the audit log and re-evaluate its evidence"
                   } elseif ($useBotToken) {
                     $guardianToken = $env:GH_TOKEN
                     $env:GH_TOKEN = $env:GUARDIAN_WORKFLOW_TOKEN
