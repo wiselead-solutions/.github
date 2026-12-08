@@ -290,7 +290,7 @@ test('CLI confirms a committed merge after a lost API response',()=>{
     // content #38 actually shipped; self-hosted runners never ran this check against a public repo, so the
     // mismatch went undetected until Guardian first ran here on ubuntu-latest. The audit body is unchanged.
     // Re-pinned for #197 item 6: stale documentation audits retry without a blocked verdict.
-    assert.equal(cryptoG.createHash('sha256').update(auditG).digest('hex'), '399cc7d6c931e2815d23fa91e6bc46beb1193e0c313cc1a8c02ade598e1173db');
+    assert.equal(cryptoG.createHash('sha256').update(auditG).digest('hex'), 'e834f53bbda4b1fa0568be070de1a5e7bf84ff6321c0159359c879dcaafd2f56');
   });
   const bodyG = ['Executive Summary','Technical Summary','Testing','Risk & Rollout','Reviewer Guidance'].map(s => `## ${s}\nVerified change and evidence.`).join('\n\n')+'\nPart of #123';
   const prG = overrides => ({number:1,title:'Standard fixture',body:bodyG,isDraft:false,state:'OPEN',assignees:[{login:'owner'}],reviewRequests:[],labels:[],headRefName:'feature/standard',baseRefName:'main',headRefOid:'a'.repeat(40),author:{login:'owner'},autoMergeRequest:null,...overrides});
@@ -388,7 +388,9 @@ function gh {
 function node {
   Record-Call 'documentation' $args
   $global:LASTEXITCODE=0
-  if($fixture.docStale -or $fixture.docStaleFor -eq [int]$args[3] -or ($fixture.docMergeStale -and $args -contains '--merge')){$global:LASTEXITCODE=1;Write-Output 'Guardian stale state:';Write-Output 'PR head changed since CI was audited.';return}
+  if($fixture.docLegacy -and $args -contains '--merge'){$global:LASTEXITCODE=1;if($fixture.docLegacyDiagnostic){Write-Output ('Documentation audit diagnostic: '+('x'*500))};Write-Output 'Documentation baseline / merge blocked:';Write-Output $(if($fixture.docLegacyReason){$fixture.docLegacyReason}else{'Missing implementation plan evidence.'});return}
+  if($fixture.docFailStaleText){$global:LASTEXITCODE=1;Write-Output 'Documentation baseline audit rejected:';Write-Output 'Guardian stale state: appears in missing evidence';return}
+  if($fixture.docStale -or $fixture.docStaleFor -eq [int]$args[3] -or ($fixture.docMergeStale -and $args -contains '--merge')){$global:LASTEXITCODE=1;Write-Output 'Guardian stale state:';Write-Output 'PR head changed since CI was audited.';if($fixture.docMergeStale){Write-Output 'Documentation baseline / merge blocked: mentioned in stale detail'};return}
   if($fixture.docFailFor -eq [int]$args[3]){$global:LASTEXITCODE=1;Write-Output 'Documentation baseline audit rejected: Missing or invalid .github/documentation-baseline.json';return}
   if($fixture.docFail -or ($fixture.docMergeFail -and $args -contains '--merge')){$global:LASTEXITCODE=1;Write-Output 'Documentation baseline audit rejected: pending documentation';return}
   if($args -contains '--merge') { gh pr merge $args[3] --match-head-commit $args[-1]; if($LASTEXITCODE -ne 0){Write-Output 'Guardian merge refused'} }
@@ -497,6 +499,24 @@ function node {
     assert.ok(run.reviews.some(c=>String(c.args[2])==='1'&&/Missing or invalid/.test(c.args.join(' '))),'the affected PR gets an actionable blocked review');
     assert.equal(run.merged.length,1,'the independent PR still reaches its merge attempt');
     assert.equal(String(run.merged[0].args[2]),'2');
+  });
+  test('guardian classifies legacy documentation refusals by their emitted header (#197 item 1)', () => {
+    for(const [cfg,env] of [[{docLegacy:true},{}],[{docLegacy:true,workflowFile:true},{GUARDIAN_WORKFLOW_TOKEN:'fixture-app-token'}]]) {
+      const run=runG(cfg,env);
+      assert.ok(run.logged.some(c=>c.args.includes('labels[]=guardian:blocked')));
+      assert.ok(run.reviews.some(c=>/PR Guardian — Blocked/.test(c.args.join(' '))&&/Missing implementation plan evidence/.test(c.args.join(' '))));
+      assert.ok(!run.logged.some(c=>c.args[0]==='pr'&&c.args[1]==='update-branch'));
+      assert.equal(run.merged.length,0);
+    }
+    const ambiguous=runG({docLegacy:true,docLegacyReason:'Head branch was modified; merge conflict; Guardian stale state: missing evidence.'});
+    assert.ok(ambiguous.reviews.some(c=>/PR Guardian — Blocked/.test(c.args.join(' '))&&/missing evidence/.test(c.args.join(' '))));
+    const diagnostic=runG({docLegacy:true,docLegacyDiagnostic:true});
+    assert.ok(diagnostic.reviews.some(c=>/PR Guardian — Blocked/.test(c.args.join(' '))&&/Missing implementation plan evidence/.test(c.args.join(' '))),'long diagnostic output cannot hide the actionable reason');
+    const pre=runG({docFailStaleText:true});
+    assert.ok(pre.reviews.some(c=>/PR Guardian — Blocked/.test(c.args.join(' '))&&/missing evidence/.test(c.args.join(' '))));
+    const stale=runG({docMergeStale:true});
+    assert.ok(!stale.reviews.some(c=>/PR Guardian — Blocked/.test(c.args.join(' '))));
+    assert.ok(!stale.logged.some(c=>c.args.includes('labels[]=guardian:blocked')));
   });
   test('guardian actual audit executes its shared gates and repository adapters', () => {
     for(const [name,cfg,shouldMerge,env] of casesG) {

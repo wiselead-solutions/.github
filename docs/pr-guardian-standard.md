@@ -69,7 +69,9 @@ The shared audit:
    Before the merge the Guardian posts only that it is attempting it, never "ready, and merging".
    It posts "merged" and clears `guardian:blocked` only after the merge call succeeds. Any other
    refusal (for example HTTP 405 `All comments must be resolved.`) is posted as a Blocked
-   verdict with the refusal text, and `guardian:blocked` stays on.
+   verdict with the refusal text, and `guardian:blocked` stays on. Legacy
+   `Documentation baseline / merge blocked:` is a documentation refusal; the emitted header
+   determines classification even if its reason mentions stale state or conflicts.
    Feature PRs squash; release, hotfix and backmerge PRs prefer a merge commit into the default
    branch. Repository settings and effective rulesets can require a supported fallback.
    Long-lived branches are retained.
