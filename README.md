@@ -1,6 +1,6 @@
 # Wiselead Solutions — Staff Hub 🏠
 
-Welcome, team! This repository holds organisation-wide GitHub defaults (issue templates, PR templates, workflow files, etc.) and serves as the internal landing page for contributors.
+Welcome, team! This repository holds the organisation-wide default pull request template and public profile, and serves as the landing page for contributors. It has no shared issue templates.
 
 ---
 
@@ -11,7 +11,6 @@ Welcome, team! This repository holds organisation-wide GitHub defaults (issue te
 | 🗂️ Project Boards | [GitHub Projects](https://github.com/orgs/wiselead-solutions/projects) |
 | 📋 Open Issues | [All Repos · Issues](https://github.com/issues?q=org%3Awiselead-solutions) |
 | 🔀 Open Pull Requests | [All Repos · PRs](https://github.com/pulls?q=org%3Awiselead-solutions) |
-| 📚 Internal Wiki | [GitHub Wiki](https://github.com/wiselead-solutions/.github/wiki) |
 | 🔐 Security Policy | [SECURITY.md](./SECURITY.md) |
 
 ---
@@ -19,20 +18,24 @@ Welcome, team! This repository holds organisation-wide GitHub defaults (issue te
 ## Repository Structure
 
 ```
-.github/
+.
+├── .github/
+│   ├── pull_request_template.md   # Default pull request template
+│   ├── scripts/                   # Documentation gate and guardian tests
+│   └── workflows/                 # This repository's own workflows
+├── docs/                          # Ways of working and standards
 ├── profile/
-│   └── README.md          # Public-facing organisation profile
-├── ISSUE_TEMPLATE/        # Default issue templates
-├── PULL_REQUEST_TEMPLATE/ # Default PR templates
-└── workflows/             # Reusable / org-level workflows
+│   └── README.md                  # Public organisation profile
+├── scripts/                       # Repository tooling
+└── README.md                      # This staff hub
 ```
 
 ---
 
 ## Onboarding
 
-1. Read our **Contributing Guidelines** (`CONTRIBUTING.md` — coming soon) before opening a PR.
-2. Check the **Code of Conduct** (`CODE_OF_CONDUCT.md` — coming soon).
+1. Read [the ways of working](docs/WAYS-OF-WORKING.md) and the [PR and Guardian standard](docs/pr-guardian-standard.md) before opening a PR.
+2. Fill in the pull request template, keeping its five headings. A repository's own template takes the place of [the default one](.github/pull_request_template.md).
 3. For access requests, contact your team lead or open an issue in this repo.
 
 ---
