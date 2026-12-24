@@ -16,7 +16,9 @@ nothing was run.
 
 **Documentation impact** — implementation PRs require all six rows; replace every TODO.
 Use `updated`, `unchanged`, or `not_applicable`. Ready areas must cite a canonical path in
-backticks plus a concrete explanation. See `docs/documentation-baseline.md`.
+backticks plus a concrete explanation. Use `updated` only when this PR changes a canonical
+document for that area, and `not_applicable` only where `.github/documentation-baseline.json`
+already marks the area that way. See `docs/documentation-baseline.md`.
 
 | Area | Impact | Evidence / reason |
 | --- | --- | --- |
@@ -39,4 +41,8 @@ backticks plus a concrete explanation. See `docs/documentation-baseline.md`.
 
 <!-- Where to start, key decisions to review, known trade-offs. -->
 
-<!-- Required issue link: Closes #N, Fixes #N, Resolves #N, or Part of #N -->
+<!--
+Required issue link, on its own line. Use `Closes #N` (or Fixes / Resolves) when this PR
+finishes the issue. Otherwise use `Part of #N` and add a second line that starts with
+"Remaining:" and says what is left on the issue.
+-->
