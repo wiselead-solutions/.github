@@ -25,7 +25,7 @@ jobs:
     if: >-
       github.event_name != 'pull_request_target'
       || (github.event.action != 'labeled' && github.event.action != 'unlabeled')
-      || contains(fromJSON('["guardian:skip","hold","blocked:owner","paused-hold"]'), github.event.label.name)
+      || contains(fromJSON('["guardian:skip","hold","blocked:owner","paused-hold","review:approved"]'), github.event.label.name)
     concurrency:
       group: pr-guardian-${{ github.repository }}${{ github.event_name == 'pull_request_target' && format('-pr-{0}', github.event.pull_request.number) || '' }}
       cancel-in-progress: false
@@ -362,6 +362,49 @@ jobs:
 
           const staleState = message => Object.assign(Error(message), { stale: true });
 
+          // A review:deep PR merges only with review:approved and, as the newest Reviewer verdict naming its
+          // current head, an APPROVE by the Reviewer (design-system#484). Anything unreadable is unapproved.
+          // The verdict pattern is loose so that any verdict for the head replaces the one before it.
+          const REVIEWER = 'DaraOladapo';
+          const VERDICT = /^[ \t#*_`]*Reviewer verdict:[^\n@]*@[\s*_`]*([0-9a-f]{7,40})/;
+          const APPROVE = /^[ \t#*_`]*Reviewer verdict:\s*APPROVE\s*@/;
+
+          // Why the PR may not merge, or '' when the review gate lets it through.
+          function missingVerdict(pr, api, prefix, number) {
+            if (!Array.isArray(pr?.labels) || !pr.labels.every(label => typeof label?.name === 'string')) return 'cannot read every label, so the PR counts as unapproved';
+            const labels = pr.labels.map(label => label.name.toLowerCase());
+            if (!labels.includes('review:deep')) return '';
+            const head = pr.head?.sha;
+            if (!/^[0-9a-f]{40}$/.test(head || '')) return 'review:deep and the head is unreadable';
+            const wanted = `'Reviewer verdict: APPROVE @ ${head}'`;
+            if (!labels.includes('review:approved')) return `review:deep without the review:approved label (needs ${wanted} and the label)`;
+            const reviews = [];
+            try {
+              for (let page = 1; ; page++) {
+                if (page > 30) throw Error('the review inventory reached its safety limit');
+                const batch = api(`${prefix}/pulls/${number}/reviews?per_page=100&page=${page}`);
+                if (!Array.isArray(batch)) throw Error('the review list is malformed');
+                reviews.push(...batch);
+                if (batch.length < 100) break;
+              }
+            } catch (error) { return `review:deep and every review cannot be read (needs ${wanted}): ${error.message}`; }
+            const newest = reviews.filter(review => review.user?.login === REVIEWER && review.submitted_at &&
+                head.startsWith(VERDICT.exec(review.body || '')?.[1] || 'none'))
+              .sort((a, b) => Date.parse(a.submitted_at) - Date.parse(b.submitted_at) || Number(a.id) - Number(b.id)).at(-1);
+            if (!newest) return `review:deep with no Reviewer verdict for this head (needs ${wanted})`;
+            if (newest.state === 'DISMISSED' || !APPROVE.test(newest.body)) return `review:deep and the newest Reviewer verdict for this head is not an approval (needs ${wanted})`;
+            return '';
+          }
+
+          // Reads the PR and refuses as stale state, so an unapproved PR is never labelled or reviewed as blocked.
+          function reviewedPull(api, prefix, number) {
+            let pr;
+            try { pr = api(`${prefix}/pulls/${number}`); } catch (error) { throw staleState(`Cannot read the PR, so it counts as unapproved: ${error.message}`); }
+            const missing = missingVerdict(pr, api, prefix, number);
+            if (missing) throw staleState(missing);
+            return pr;
+          }
+
           function audit(repository, number, expectedHead, api, log = () => {}) {
             if (!/^wiselead-solutions\/[A-Za-z0-9_.-]+$/.test(repository) || !/^[1-9]\d*$/.test(number)) throw Error('Invalid repository or PR number.');
             // A PR whose labels change mid-audit is audited again from scratch once; the verdict always
@@ -380,7 +423,7 @@ jobs:
 
           function auditOnce(repository, number, expectedHead, api) {
             const prefix = `repos/${repository}`;
-            const before = api(`${prefix}/pulls/${number}`);
+            const before = reviewedPull(api, prefix, number);
             if (before.state !== 'open' || before.draft || !/^[0-9a-f]{40}$/.test(before.head?.sha || '')) throw Error('PR is closed, draft, or its head is unreadable.');
             if ((before.labels || []).some(label => ['guardian:skip', 'hold', 'blocked:owner', 'paused-hold'].includes(label.name?.toLowerCase()))) throw Error('PR acquired guardian:skip or another explicit hold; do not merge.');
             if (process.env.DOCUMENTATION_EXPECTED_METADATA) {
@@ -441,13 +484,18 @@ jobs:
                 encoding: 'utf8', timeout: 30000, maxBuffer: 8 * 1024 * 1024,
                 stdio: ['ignore', 'pipe', 'pipe'],
               }));
-              if (!['--merge', '--execute', '--verify'].includes(mode)) throw Error('Expected --merge, --execute or --verify.');
+              if (!['--merge', '--execute', '--verify', '--review-gate'].includes(mode)) throw Error('Expected --merge, --execute, --verify or --review-gate.');
               number = args[0];
               const matchIndex = args.indexOf('--match-head-commit');
               let expected = args[1];
               if (mode === '--merge') expected = matchIndex >= 0 ? args[matchIndex + 1] : '';
               // The guardian keeps these lines out of the block reasons and echoes them to its log.
               const log = line => process.stderr.write(`Documentation audit diagnostic: ${line}\n`);
+              // --review-gate only asks whether the review gate lets the PR through, before the sweep judges it.
+              if (mode === '--review-gate') {
+                reviewedPull(api, `repos/${repo}`, number);
+                return;
+              }
               const result = audit(repo, number, expected, api, log);
               if (!result.ok) throw Error(result.reasons.join('\n'));
               audited = true;
@@ -754,6 +802,22 @@ jobs:
             if ($held -and $env:GUARDIAN_AUDIT_HELD -ne 'true') {
               Write-Host "PR #$NUM skipped (explicit hold)"
               continue
+            }
+
+            # An unapproved review:deep PR is left alone like a held one: no verdict, label or merge (design-system#484).
+            if ($null -eq $pr.labels -or $labelNames -icontains 'review:deep') {
+              $gatePreference = $ErrorActionPreference
+              $ErrorActionPreference = 'Continue'
+              try {
+                $gateOut = @(& node $env:DOCUMENTATION_VALIDATOR_PATH --review-gate $env:GITHUB_REPOSITORY "$NUM" 2>&1 | ForEach-Object { "$_" })
+                $gateCode = $LASTEXITCODE
+              } finally { $ErrorActionPreference = $gatePreference }
+              $global:LASTEXITCODE = 0
+              if ($gateCode -ne 0) {
+                $gateReason = @($gateOut | ForEach-Object { "$_".Trim() } | Where-Object { $_ -and $_ -notmatch '^(Guardian stale state:|Documentation audit diagnostic:)' }) -join ' | '
+                Write-Host "PR #$NUM skipped (review gate): $gateReason"
+                continue
+              }
             }
 
             $IS_DEPENDABOT = $HEAD_REF -like 'dependabot/*' -and $pr.author.login -in @('app/dependabot', 'dependabot[bot]')
