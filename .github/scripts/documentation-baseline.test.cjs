@@ -170,11 +170,11 @@ test('the workflow embeds this validator byte for byte',()=>{
   assert.ok(embedded,'embedded validator not found');
   assert.equal(embedded[1].split('\n').map(line=>line.startsWith('          ')?line.slice(10):line).join('\n').trimEnd(),lf('documentation-baseline.cjs').trimEnd());
 });
-function cli(manifest, extraArgs=[]) {
+function cli(manifest, extraArgs=[], {mode='--merge',labels=[],reviews=[]}={}) {
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'documentation-gate-'));
   const gh=path.join(dir,'gh');
   const log=path.join(dir,'calls.jsonl');
-  const cfg={manifest,body:body('unchanged'),head:'a'.repeat(40),outcome:extraArgs.find(arg=>arg.startsWith('fixture:'))};
+  const cfg={manifest,body:body('unchanged'),head:'a'.repeat(40),outcome:extraArgs.find(arg=>arg.startsWith('fixture:')),labels,reviews};
   fs.writeFileSync(path.join(dir,'fixture.json'),JSON.stringify(cfg));
   fs.writeFileSync(gh, `#!/usr/bin/env node
 const fs=require('node:fs');
@@ -182,7 +182,7 @@ const path=require('node:path');
 const cfg=JSON.parse(fs.readFileSync(path.join(__dirname,'fixture.json'),'utf8'));
 const args=process.argv.slice(2);
 fs.appendFileSync(path.join(__dirname,'calls.jsonl'),JSON.stringify(args)+'\\n');
-if(args[0]==='api' && args[1].endsWith('/pulls/1')) console.log(JSON.stringify({state:'open',merged:fs.existsSync(path.join(__dirname,'server-merged')),draft:false,head:{sha:cfg.head},base:{sha:'b'.repeat(40)},body:cfg.body,labels:[],changed_files:1}));
+if(args[0]==='api' && args[1].endsWith('/pulls/1')) console.log(JSON.stringify({state:'open',merged:fs.existsSync(path.join(__dirname,'server-merged')),draft:false,head:{sha:cfg.head},base:{sha:'b'.repeat(40)},body:cfg.body,labels:cfg.labels,changed_files:1}));
 else if(args[0]==='api' && args[1].includes('/files?')) console.log(JSON.stringify([{filename:'src/app.cs',status:'modified'}]));
 else if(args[0]==='api' && args[1].includes('/contents/')) console.log(JSON.stringify({type:'file',encoding:'base64',content:Buffer.from(args[1].includes('documentation-baseline.json')?(cfg.outcome==='fixture:invalid-json'?'{ not json':JSON.stringify(cfg.manifest)):'Verified canonical specification. '.repeat(10)).toString('base64')}));
 else if(args[0]==='api' && args[1].endsWith('/merge')) {
@@ -190,9 +190,10 @@ else if(args[0]==='api' && args[1].endsWith('/merge')) {
   else if(cfg.outcome==='fixture:lost-response') { fs.writeFileSync(path.join(__dirname,'server-merged'),'yes'); process.exit(1); }
   else console.log(JSON.stringify({merged:true,sha:cfg.head}));
 }
+else if(args[0]==='api' && args[1].includes('/reviews?')) console.log(JSON.stringify(cfg.reviews));
 else console.log('done');
 `,{mode:0o755});
-  const result=spawnSync(process.execPath,[path.join(scriptDirectory,'documentation-baseline.cjs'),'--merge','wiselead-solutions/example','1','--squash',...extraArgs],{
+  const result=spawnSync(process.execPath,[path.join(scriptDirectory,'documentation-baseline.cjs'),mode,'wiselead-solutions/example','1','--squash',...extraArgs],{
     encoding:'utf8',env:{...process.env,DOCUMENTATION_GH_PATH:gh,PATH:dir+path.delimiter+process.env.PATH},
   });
   const calls=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);
@@ -229,6 +230,52 @@ test('CLI immediate merge refuses queue-only responses without scheduling auto-m
   const {result,calls}=cli(ready(),['fixture:refused']);
   assert.equal(result.status,1); assert.match(result.stderr,/Queue policy/);
   assert.ok(!calls.some(args=>args[0]==='pr'&&args[1]==='merge'&&!args.includes('--disable-auto')));
+});
+// Review gate (design-system#484): a review:deep PR merges only on review:approved plus the Reviewer's
+// APPROVE as the newest verdict naming its current head. These run the real validator against the fake gh.
+const deepLabels=[{name:'review:deep'}];
+const approvedLabels=[{name:'review:deep'},{name:'review:approved'}];
+const headNow='a'.repeat(40);
+const reviewOf=(body,{login='DaraOladapo',id=1,state='COMMENTED',at='2026-12-01T00:00:00Z'}={})=>({id,user:{login},state,submitted_at:at,body});
+test('review gate: an unapproved review:deep PR is refused as stale state and never merged (design-system#484 AC1, AC2, AC4)',()=>{
+  for(const mode of ['--review-gate','--merge']){
+    const {result,calls}=cli(ready(),[],{mode,labels:deepLabels});
+    assert.equal(result.status,1,mode);
+    assert.match(result.stderr,/^Guardian stale state:\s*\nreview:deep without the review:approved label/m,mode);
+    assert.ok(!calls.some(args=>args[0]==='api'&&args[1].endsWith('/merge')),mode+': no merge attempt');
+    assert.ok(!calls.some(args=>args.includes('labels[]=guardian:blocked')),mode+': stale state is never labelled blocked');
+  }
+});
+test('review gate: the approval must be the newest Reviewer verdict naming the current head (design-system#484 AC1)',()=>{
+  const cases=[
+    ['no verdict',[],/no Reviewer verdict for this head/],
+    ['verdict for an older head',[reviewOf('Reviewer verdict: APPROVE @ '+'b'.repeat(40))],/no Reviewer verdict for this head/],
+    ['approval by another user',[reviewOf('Reviewer verdict: APPROVE @ '+headNow,{login:'someone-else'})],/no Reviewer verdict for this head/],
+    ['newest verdict requests changes',[reviewOf('Reviewer verdict: APPROVE @ '+headNow,{id:1,at:'2026-12-01T00:00:00Z'}),reviewOf('Reviewer verdict: CHANGES @ '+headNow,{id:2,at:'2026-12-02T00:00:00Z'})],/not an approval/],
+    ['approval dismissed',[reviewOf('Reviewer verdict: APPROVE @ '+headNow,{state:'DISMISSED'})],/not an approval/],
+    ['review inventory unreadable',null,/every review cannot be read/],
+  ];
+  for(const [name,reviews,reason] of cases){
+    const {result,calls}=cli(ready(),[],{mode:'--merge',labels:approvedLabels,reviews});
+    assert.equal(result.status,1,name);
+    assert.match(result.stderr,/^Guardian stale state:/m,name);
+    assert.match(result.stderr,reason,name);
+    assert.ok(!calls.some(args=>args[0]==='api'&&args[1].endsWith('/merge')),name+': no merge attempt');
+  }
+  // Positive control: the APPROVE that is newest for this head passes, even after an older CHANGES.
+  const approved=cli(ready(),[],{mode:'--review-gate',labels:approvedLabels,reviews:[reviewOf('Reviewer verdict: CHANGES @ '+headNow,{id:1,at:'2026-12-01T00:00:00Z'}),reviewOf('Reviewer verdict: APPROVE @ '+headNow,{id:2,at:'2026-12-02T00:00:00Z'})]});
+  assert.equal(approved.result.status,0,approved.result.stderr);
+});
+test('review gate: unreadable labels count as unapproved (design-system#484 AC3)',()=>{
+  const {result,calls}=cli(ready(),[],{mode:'--merge',labels:null});
+  assert.equal(result.status,1);
+  assert.match(result.stderr,/cannot read every label, so the PR counts as unapproved/);
+  assert.ok(!calls.some(args=>args[0]==='api'&&args[1].endsWith('/merge')));
+});
+test('review gate: an approved review:deep PR merges on its audited head (design-system#484)',()=>{
+  const {result,calls}=cli(ready(),[],{mode:'--merge',labels:approvedLabels,reviews:[reviewOf('Reviewer verdict: APPROVE @ '+headNow)]});
+  assert.equal(result.status,0,result.stderr);
+  assert.ok(calls.some(args=>args[0]==='api'&&args[1].endsWith('/merge')&&args.includes('PUT')),'the approved head is merged');
 });
 test('CLI confirms a committed merge after a lost API response',()=>{
   const {result,calls}=cli(ready(),['fixture:lost-response']);
@@ -290,7 +337,8 @@ test('CLI confirms a committed merge after a lost API response',()=>{
     // content #38 actually shipped; self-hosted runners never ran this check against a public repo, so the
     // mismatch went undetected until Guardian first ran here on ubuntu-latest. The audit body is unchanged.
     // Re-pinned for #197 item 6: stale documentation audits retry without a blocked verdict.
-    assert.equal(cryptoG.createHash('sha256').update(auditG).digest('hex'), 'e834f53bbda4b1fa0568be070de1a5e7bf84ff6321c0159359c879dcaafd2f56');
+    // Re-pinned for design-system#484: an unapproved review:deep PR is skipped before any verdict or merge.
+    assert.equal(cryptoG.createHash('sha256').update(auditG).digest('hex'), '9ebff32378b0e499868b19eb38d34dc2f5ab91166203204dfa76802276b4de0a');
   });
   const bodyG = ['Executive Summary','Technical Summary','Testing','Risk & Rollout','Reviewer Guidance'].map(s => `## ${s}\nVerified change and evidence.`).join('\n\n')+'\nPart of #123';
   const prG = overrides => ({number:1,title:'Standard fixture',body:bodyG,isDraft:false,state:'OPEN',assignees:[{login:'owner'}],reviewRequests:[],labels:[],headRefName:'feature/standard',baseRefName:'main',headRefOid:'a'.repeat(40),author:{login:'owner'},autoMergeRequest:null,...overrides});
@@ -388,6 +436,10 @@ function gh {
 function node {
   Record-Call 'documentation' $args
   $global:LASTEXITCODE=0
+  if($args -contains '--review-gate') {
+    if($fixture.unapproved -contains [int]$args[3]){$global:LASTEXITCODE=1;Write-Output 'Guardian stale state:';Write-Output 'review:deep without the review:approved label'}
+    return
+  }
   if($fixture.docLegacy -and $args -contains '--merge'){$global:LASTEXITCODE=1;if($fixture.docLegacyDiagnostic){Write-Output ('Documentation audit diagnostic: '+('x'*500))};Write-Output 'Documentation baseline / merge blocked:';Write-Output $(if($fixture.docLegacyReason){$fixture.docLegacyReason}else{'Missing implementation plan evidence.'});return}
   if($fixture.docFailStaleText){$global:LASTEXITCODE=1;Write-Output 'Documentation baseline audit rejected:';Write-Output 'Guardian stale state: appears in missing evidence';return}
   if($fixture.docStale -or $fixture.docStaleFor -eq [int]$args[3] -or ($fixture.docMergeStale -and $args -contains '--merge')){$global:LASTEXITCODE=1;Write-Output 'Guardian stale state:';Write-Output 'PR head changed since CI was audited.';if($fixture.docMergeStale){Write-Output 'Documentation baseline / merge blocked: mentioned in stale detail'};return}
@@ -650,6 +702,36 @@ function node {
     const rewritten=JSON.parse(JSON.stringify(readyManifest));rewritten.areas.prd.coverage+=' Additional claims.';
     assert.equal(validatePolicy({...input,manifest:rewritten}).ok,false,'implementation cannot rewrite resolved evidence');
     assert.equal(docsOnly([{filename:'.github/workflows/pr-guardian.yml',status:'removed'}]),false,'deleting enforcement is not documentation-only');
+  });
+  const deepG = overrides => prG({labels:[{name:'review:deep'}],...overrides});
+  test('guardian sweep skips an unapproved deep PR without a merge, label or review (design-system#484 AC1-AC5)', () => {
+    // However broken or old the PR is, the sweep must not judge it: no blocked label, no blocked review.
+    for (const [name,cfg,env] of [
+      ['otherwise mergeable',{prs:[deepG({createdAt:'2020-01-01T00:00:00Z'})],unapproved:[1]}],
+      ['failing CI, draft, no body',{prs:[deepG({isDraft:true,body:'',assignees:[]})],checks:[checkG('FAILURE')],unapproved:[1]}],
+      ['audited while held',{prs:[prG({labels:[{name:'review:deep'},{name:'hold'}]})],unapproved:[1]},{GUARDIAN_AUDIT_HELD:'true'}],
+      ['labels unreadable',{prs:[prG({labels:null})],unapproved:[1]}],
+    ]) {
+      const run=runG(cfg,env);
+      assert.equal(run.result.status,0,name+': '+run.result.stderr+run.result.stdout);
+      assert.match(run.result.stdout,/PR #1 skipped \(review gate\): review:deep without the review:approved label/,name);
+      assert.equal(run.merged.length,0,name);
+      assert.equal(run.reviews.length,0,name);
+      assert.ok(!run.logged.some(c=>c.args.includes('labels[]=guardian:blocked')||(c.kind==='documentation'&&c.args.includes('--merge'))),name);
+      assert.doesNotMatch(run.output,/gh_failures=/,name);
+    }
+    const batch=runG({prs:[deepG(),prG({number:2,headRefName:'feature/second'})],unapproved:[1]});
+    assert.deepEqual(batch.merged.map(c=>String(c.args[2])),['2'],'the other PR still merges');
+    const approved=runG({prs:[deepG()]});
+    assert.ok(approved.logged.some(c=>c.kind==='documentation'&&c.args.includes('--review-gate')),'a deep PR is asked about');
+    assert.equal(approved.merged.length,1,'an approved deep PR merges');
+    assert.ok(!runG({}).logged.some(c=>c.args.includes('--review-gate')),'an ordinary PR is not asked about');
+  });
+  test('guardian runs for a PR when review:approved is added (design-system#484 AC5)', () => {
+    const list=workflowG.match(/contains\(fromJSON\('(\[[^']*\])'\), github\.event\.label\.name\)/);
+    assert.ok(list,'the labeled-event filter exists');
+    assert.ok(JSON.parse(list[1]).includes('review:approved'));
+    assert.match(workflowG,/types: \[[^\]]*\blabeled\b/);
   });
 }
 // guardian-standard:tests:end
