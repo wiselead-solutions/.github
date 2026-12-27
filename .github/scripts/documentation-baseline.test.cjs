@@ -253,6 +253,8 @@ test('review gate: the approval must be the newest Reviewer verdict naming the c
     ['approval by another user',[reviewOf('Reviewer verdict: APPROVE @ '+headNow,{login:'someone-else'})],/no Reviewer verdict for this head/],
     ['newest verdict requests changes',[reviewOf('Reviewer verdict: APPROVE @ '+headNow,{id:1,at:'2026-12-01T00:00:00Z'}),reviewOf('Reviewer verdict: CHANGES @ '+headNow,{id:2,at:'2026-12-02T00:00:00Z'})],/not an approval/],
     ['approval dismissed',[reviewOf('Reviewer verdict: APPROVE @ '+headNow,{state:'DISMISSED'})],/not an approval/],
+    ['newer CHANGES with a backticked SHA',[reviewOf('Reviewer verdict: APPROVE @ '+headNow,{id:1,at:'2026-12-01T00:00:00Z'}),reviewOf('Reviewer verdict: CHANGES @ `'+headNow+'`',{id:2,at:'2026-12-02T00:00:00Z'})],/not an approval/],
+    ['newer CHANGES with a bold SHA',[reviewOf('Reviewer verdict: APPROVE @ '+headNow,{id:1,at:'2026-12-01T00:00:00Z'}),reviewOf('Reviewer verdict: CHANGES @ **'+headNow+'**',{id:2,at:'2026-12-02T00:00:00Z'})],/not an approval/],
     ['review inventory unreadable',null,/every review cannot be read/],
   ];
   for(const [name,reviews,reason] of cases){

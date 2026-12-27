@@ -201,7 +201,7 @@ const staleState = message => Object.assign(Error(message), { stale: true });
 // current head, an APPROVE by the Reviewer (design-system#484). Anything unreadable is unapproved.
 // The verdict pattern is loose so that any verdict for the head replaces the one before it.
 const REVIEWER = 'DaraOladapo';
-const VERDICT = /^[ \t#*_`]*Reviewer verdict:[^\n@]*@\s*([0-9a-f]{7,40})/;
+const VERDICT = /^[ \t#*_`]*Reviewer verdict:[^\n@]*@[\s*_`]*([0-9a-f]{7,40})/;
 const APPROVE = /^[ \t#*_`]*Reviewer verdict:\s*APPROVE\s*@/;
 
 // Why the PR may not merge, or '' when the review gate lets it through.
