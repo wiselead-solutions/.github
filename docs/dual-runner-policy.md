@@ -29,6 +29,21 @@ A hosted exception is valid only when:
 4. The repository documents the exact workflow/job exception.
 5. A repository policy test, where present, allowlists the exact workflow/job pair and rejects other hosted labels.
 
+## Pull request container pool
+
+The `wl-pr` pool runs eligible pull request checks in a fresh container for each job.
+Only private repositories selected for the runner group may use it. Jobs that need
+Docker, deployment access, OIDC or repository, organisation or environment secrets
+are ineligible.
+
+```yaml
+runs-on: { group: wl-pr, labels: [wl-pr] }
+```
+
+Use this selector after the runner group is configured for the selected repositories,
+the host setup is complete and a canary job has verified the live pool.
+See [the runner pool tracking issue](https://github.com/wiselead-solutions/.github/issues/59).
+
 ## Rollback
 
 Restore the repository's previous self-hosted runner label for a failed or unauthorised hosted job. Remove manual dispatch support if it was added only for pilot validation.
