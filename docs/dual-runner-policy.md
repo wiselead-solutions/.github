@@ -33,15 +33,17 @@ A hosted exception is valid only when:
 
 The `wl-pr` pool runs eligible pull request checks in a fresh container for each job.
 Only private repositories selected for the runner group may use it. Jobs that need
-Docker, deployment access, OIDC or repository, organisation or environment secrets
-are ineligible.
+Docker, `sudo`, access to the host or a private network, deployment access, OIDC or
+repository, organisation or environment secrets are ineligible.
 
 ```yaml
 runs-on: { group: wl-pr, labels: [wl-pr] }
 ```
 
-Use this selector after the runner group is configured for the selected repositories,
-the host setup is complete and a canary job has verified the live pool.
+Before a repository is added to the runner group, its `main` branch must have the
+`wl-pr` workflow lint. Use this selector after the runner group is configured for the
+selected repositories, the host setup is complete and a canary job has verified the
+live pool.
 See [the runner pool tracking issue](https://github.com/wiselead-solutions/.github/issues/59).
 
 ## Rollback
